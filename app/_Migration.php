@@ -1,391 +1,388 @@
 <?php
 
--- ========================================
--- DATABASE SCHEMA APLIKASI HIDROPONIK
--- Monitoring Produksi & Sistem Penjualan
--- ========================================
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
--- 1. TABEL MASTER DATA
--- ========================================
+return new class extends Migration
+{
+    public function up(): void
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | 1. MASTER DATA
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('plant_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 100);
+            $table->string('scientific_name', 150)->nullable();
+            $table->integer('days_to_harvest')->default(30);
+            $table->decimal('optimal_ph_min', 3, 1)->default(5.5);
+            $table->decimal('optimal_ph_max', 3, 1)->default(6.5);
+            $table->integer('optimal_temp_min')->default(20);
+            $table->integer('optimal_temp_max')->default(25);
+            $table->string('nutrient_type', 50)->nullable();
+            $table->text('description')->nullable();
+            $table->string('image_url', 255)->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
 
--- Master jenis tanaman
-CREATE TABLE plant_types (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100) NOT NULL,
-    scientific_name VARCHAR(150),
-    days_to_harvest INT NOT NULL DEFAULT 30,
-    optimal_ph_min DECIMAL(3,1) DEFAULT 5.5,
-    optimal_ph_max DECIMAL(3,1) DEFAULT 6.5,
-    optimal_temp_min INT DEFAULT 20,
-    optimal_temp_max INT DEFAULT 25,
-    nutrient_type VARCHAR(50),
-    description TEXT,
-    image_url VARCHAR(255),
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        Schema::create('growing_locations', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 100);
+            $table->enum('location_type', ['indoor', 'outdoor', 'greenhouse'])->default('indoor');
+            $table->integer('capacity')->default(20);
+            $table->text('description')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
 
--- Master lokasi/rak tanam
-CREATE TABLE growing_locations (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100) NOT NULL, -- 'Rak A', 'Greenhouse 1', dll
-    location_type ENUM('indoor', 'outdoor', 'greenhouse') DEFAULT 'indoor',
-    capacity INT NOT NULL DEFAULT 20, -- jumlah netpot maksimal
-    description TEXT,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        /*
+        |--------------------------------------------------------------------------
+        | 2. MONITORING PRODUKSI
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('planting_batches', function (Blueprint $table) {
+            $table->id();
+            $table->string('batch_code', 50)->unique();
+            $table->foreignId('plant_type_id')->constrained('plant_types');
+            $table->foreignId('location_id')->constrained('growing_locations');
+            $table->date('planting_date');
+            $table->date('estimated_harvest_date');
+            $table->date('actual_harvest_date')->nullable();
+            $table->integer('quantity_planted');
+            $table->string('media_type', 100)->nullable();
+            $table->decimal('initial_ph', 3, 1)->nullable();
+            $table->integer('initial_nutrient_ppm')->nullable();
+            $table->enum('status', ['planted', 'growing', 'ready_harvest', 'harvested', 'failed'])->default('planted');
+            $table->text('notes')->nullable();
+            $table->string('initial_photo', 255)->nullable();
+            $table->timestamps();
+        });
 
--- 2. TABEL MONITORING PRODUKSI
--- ========================================
+        Schema::create('monitoring_logs', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('batch_id')->constrained('planting_batches');
+            $table->date('log_date');
+            $table->decimal('ph_level', 3, 1)->nullable();
+            $table->integer('nutrient_ppm')->nullable();
+            $table->decimal('water_temp', 4, 1)->nullable();
+            $table->decimal('air_temp', 4, 1)->nullable();
+            $table->decimal('humidity', 3, 1)->nullable();
+            $table->text('notes')->nullable();
+            $table->string('photo', 255)->nullable();
+            $table->string('logged_by', 100)->nullable();
+            $table->timestamp('created_at')->useCurrent();
+            $table->unique(['batch_id', 'log_date']);
+        });
 
--- Batch/siklus tanam
-CREATE TABLE planting_batches (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    batch_code VARCHAR(50) UNIQUE NOT NULL, -- 'BTH001', 'SWI-2024-01'
-    plant_type_id INT NOT NULL,
-    location_id INT NOT NULL,
-    planting_date DATE NOT NULL,
-    estimated_harvest_date DATE NOT NULL,
-    actual_harvest_date DATE NULL,
-    quantity_planted INT NOT NULL,
-    media_type VARCHAR(100), -- 'Rockwool', 'Cocopeat', dll
-    initial_ph DECIMAL(3,1),
-    initial_nutrient_ppm INT,
-    status ENUM('planted', 'growing', 'ready_harvest', 'harvested', 'failed') DEFAULT 'planted',
-    notes TEXT,
-    initial_photo VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (plant_type_id) REFERENCES plant_types(id),
-    FOREIGN KEY (location_id) REFERENCES growing_locations(id)
-);
+        Schema::create('maintenance_schedules', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('batch_id')->constrained('planting_batches');
+            $table->enum('task_type', ['check_ph', 'change_nutrient', 'harvest', 'general_check']);
+            $table->date('scheduled_date');
+            $table->boolean('is_completed')->default(false);
+            $table->dateTime('completed_date')->nullable();
+            $table->text('notes')->nullable();
+            $table->boolean('reminder_sent')->default(false);
+            $table->timestamps();
+        });
 
--- Log monitoring harian (pH, nutrisi, dll)
-CREATE TABLE monitoring_logs (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    batch_id INT NOT NULL,
-    log_date DATE NOT NULL,
-    ph_level DECIMAL(3,1),
-    nutrient_ppm INT,
-    water_temp DECIMAL(4,1),
-    air_temp DECIMAL(4,1),
-    humidity DECIMAL(3,1),
-    notes TEXT,
-    photo VARCHAR(255),
-    logged_by VARCHAR(100), -- nama yang input data
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (batch_id) REFERENCES planting_batches(id),
-    UNIQUE KEY unique_batch_date (batch_id, log_date)
-);
+        Schema::create('harvests', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('batch_id')->constrained('planting_batches');
+            $table->date('harvest_date');
+            $table->decimal('weight_kg', 6, 2);
+            $table->enum('quality_grade', ['A', 'B', 'C'])->default('A');
+            $table->decimal('selling_price', 10, 2)->nullable();
+            $table->decimal('total_value', 12, 2)->storedAs('weight_kg * selling_price');
+            $table->text('notes')->nullable();
+            $table->string('photo', 255)->nullable();
+            $table->timestamp('created_at')->useCurrent();
+        });
 
--- Reminder/jadwal perawatan
-CREATE TABLE maintenance_schedules (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    batch_id INT NOT NULL,
-    task_type ENUM('check_ph', 'change_nutrient', 'harvest', 'general_check') NOT NULL,
-    scheduled_date DATE NOT NULL,
-    is_completed BOOLEAN DEFAULT FALSE,
-    completed_date DATETIME NULL,
-    notes TEXT,
-    reminder_sent BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (batch_id) REFERENCES planting_batches(id)
-);
+        /*
+        |--------------------------------------------------------------------------
+        | 3. SISTEM PENJUALAN
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('product_categories', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 100);
+            $table->text('description')->nullable();
+            $table->integer('sort_order')->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamp('created_at')->useCurrent();
+        });
 
--- Hasil panen
-CREATE TABLE harvests (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    batch_id INT NOT NULL,
-    harvest_date DATE NOT NULL,
-    weight_kg DECIMAL(6,2) NOT NULL,
-    quality_grade ENUM('A', 'B', 'C') DEFAULT 'A',
-    selling_price DECIMAL(10,2), -- harga per kg
-    total_value DECIMAL(12,2) AS (weight_kg * selling_price) STORED,
-    notes TEXT,
-    photo VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (batch_id) REFERENCES planting_batches(id)
-);
+        Schema::create('products', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('plant_type_id')->constrained('plant_types');
+            $table->foreignId('category_id')->nullable()->constrained('product_categories');
+            $table->string('name', 150);
+            $table->text('description')->nullable();
+            $table->decimal('price_per_kg', 10, 2);
+            $table->decimal('min_order_kg', 4, 2)->default(0.5);
+            $table->decimal('stock_kg', 6, 2)->default(0);
+            $table->string('unit', 20)->default('kg');
+            $table->string('image_url', 255)->nullable();
+            $table->boolean('is_available')->default(true);
+            $table->boolean('is_featured')->default(false);
+            $table->string('seo_slug', 150)->unique()->nullable();
+            $table->text('meta_description')->nullable();
+            $table->timestamps();
+        });
 
--- 3. TABEL SISTEM PENJUALAN
--- ========================================
+        Schema::create('customers', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 150);
+            $table->string('email', 150)->nullable();
+            $table->string('phone', 20);
+            $table->text('address')->nullable();
+            $table->string('city', 100)->nullable();
+            $table->string('postal_code', 10)->nullable();
+            $table->enum('customer_type', ['individual', 'restaurant', 'retail'])->default('individual');
+            $table->enum('preferred_delivery_day', ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])->nullable();
+            $table->text('notes')->nullable();
+            $table->integer('total_orders')->default(0);
+            $table->decimal('total_spent', 12, 2)->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
 
--- Kategori produk untuk katalog
-CREATE TABLE product_categories (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(100) NOT NULL,
-    description TEXT,
-    sort_order INT DEFAULT 0,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+        Schema::create('subscription_packages', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 150);
+            $table->text('description')->nullable();
+            $table->enum('frequency', ['weekly', 'biweekly', 'monthly'])->default('weekly');
+            $table->decimal('price', 10, 2);
+            $table->decimal('discount_percent', 3, 2)->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
 
--- Produk/katalog
-CREATE TABLE products (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    plant_type_id INT NOT NULL,
-    category_id INT,
-    name VARCHAR(150) NOT NULL,
-    description TEXT,
-    price_per_kg DECIMAL(10,2) NOT NULL,
-    min_order_kg DECIMAL(4,2) DEFAULT 0.5,
-    stock_kg DECIMAL(6,2) DEFAULT 0,
-    unit VARCHAR(20) DEFAULT 'kg',
-    image_url VARCHAR(255),
-    is_available BOOLEAN DEFAULT TRUE,
-    is_featured BOOLEAN DEFAULT FALSE,
-    seo_slug VARCHAR(150) UNIQUE,
-    meta_description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (plant_type_id) REFERENCES plant_types(id),
-    FOREIGN KEY (category_id) REFERENCES product_categories(id)
-);
+        Schema::create('subscription_package_items', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('package_id')->constrained('subscription_packages')->onDelete('cascade');
+            $table->foreignId('product_id')->constrained('products');
+            $table->decimal('quantity_kg', 4, 2);
+        });
 
--- Data pelanggan
-CREATE TABLE customers (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(150) NOT NULL,
-    email VARCHAR(150),
-    phone VARCHAR(20) NOT NULL,
-    address TEXT,
-    city VARCHAR(100),
-    postal_code VARCHAR(10),
-    customer_type ENUM('individual', 'restaurant', 'retail') DEFAULT 'individual',
-    preferred_delivery_day ENUM('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'),
-    notes TEXT,
-    total_orders INT DEFAULT 0,
-    total_spent DECIMAL(12,2) DEFAULT 0,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        Schema::create('customer_subscriptions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('customer_id')->constrained('customers');
+            $table->foreignId('package_id')->constrained('subscription_packages');
+            $table->date('start_date');
+            $table->date('end_date')->nullable();
+            $table->date('next_delivery_date')->nullable();
+            $table->enum('status', ['active', 'paused', 'cancelled'])->default('active');
+            $table->text('delivery_notes')->nullable();
+            $table->timestamps();
+        });
 
--- Paket langganan
-CREATE TABLE subscription_packages (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    name VARCHAR(150) NOT NULL,
-    description TEXT,
-    frequency ENUM('weekly', 'biweekly', 'monthly') DEFAULT 'weekly',
-    price DECIMAL(10,2) NOT NULL,
-    discount_percent DECIMAL(3,2) DEFAULT 0,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id();
+            $table->string('order_number', 50)->unique();
+            $table->foreignId('customer_id')->constrained('customers');
+            $table->foreignId('subscription_id')->nullable()->constrained('customer_subscriptions');
+            $table->dateTime('order_date')->useCurrent();
+            $table->date('delivery_date')->nullable();
+            $table->enum('status', ['pending', 'confirmed', 'preparing', 'ready', 'delivered', 'cancelled'])->default('pending');
+            $table->enum('payment_method', ['cod', 'transfer', 'ewallet'])->default('cod');
+            $table->enum('payment_status', ['pending', 'paid', 'failed'])->default('pending');
+            $table->decimal('subtotal', 12, 2);
+            $table->decimal('delivery_fee', 8, 2)->default(0);
+            $table->decimal('discount', 8, 2)->default(0);
+            $table->decimal('total_amount', 12, 2);
+            $table->text('delivery_address')->nullable();
+            $table->text('notes')->nullable();
+            $table->timestamps();
+        });
 
--- Produk dalam paket langganan
-CREATE TABLE subscription_package_items (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    package_id INT NOT NULL,
-    product_id INT NOT NULL,
-    quantity_kg DECIMAL(4,2) NOT NULL,
-    
-    FOREIGN KEY (package_id) REFERENCES subscription_packages(id) ON DELETE CASCADE,
-    FOREIGN KEY (product_id) REFERENCES products(id)
-);
+        Schema::create('order_items', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('order_id')->constrained('orders')->onDelete('cascade');
+            $table->foreignId('product_id')->constrained('products');
+            $table->decimal('quantity_kg', 4, 2);
+            $table->decimal('unit_price', 10, 2);
+            $table->decimal('total_price', 12, 2)->storedAs('quantity_kg * unit_price');
+            $table->string('notes', 255)->nullable();
+        });
 
--- Pelanggan yang berlangganan
-CREATE TABLE customer_subscriptions (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    customer_id INT NOT NULL,
-    package_id INT NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE,
-    next_delivery_date DATE,
-    status ENUM('active', 'paused', 'cancelled') DEFAULT 'active',
-    delivery_notes TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (customer_id) REFERENCES customers(id),
-    FOREIGN KEY (package_id) REFERENCES subscription_packages(id)
-);
+        /*
+        |--------------------------------------------------------------------------
+        | 4. SISTEM NOTIFIKASI
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('notification_logs', function (Blueprint $table) {
+            $table->id();
+            $table->enum('type', ['whatsapp', 'email', 'sms']);
+            $table->string('recipient', 150);
+            $table->string('subject', 255)->nullable();
+            $table->text('message');
+            $table->enum('status', ['sent', 'failed', 'pending'])->default('pending');
+            $table->dateTime('sent_at')->nullable();
+            $table->json('response_data')->nullable();
+            $table->string('related_table', 50)->nullable();
+            $table->integer('related_id')->nullable();
+            $table->timestamp('created_at')->useCurrent();
+        });
 
--- Order/pesanan
-CREATE TABLE orders (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    order_number VARCHAR(50) UNIQUE NOT NULL,
-    customer_id INT NOT NULL,
-    subscription_id INT NULL, -- jika dari langganan
-    order_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    delivery_date DATE,
-    status ENUM('pending', 'confirmed', 'preparing', 'ready', 'delivered', 'cancelled') DEFAULT 'pending',
-    payment_method ENUM('cod', 'transfer', 'ewallet') DEFAULT 'cod',
-    payment_status ENUM('pending', 'paid', 'failed') DEFAULT 'pending',
-    subtotal DECIMAL(12,2) NOT NULL,
-    delivery_fee DECIMAL(8,2) DEFAULT 0,
-    discount DECIMAL(8,2) DEFAULT 0,
-    total_amount DECIMAL(12,2) NOT NULL,
-    delivery_address TEXT,
-    notes TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    
-    FOREIGN KEY (customer_id) REFERENCES customers(id),
-    FOREIGN KEY (subscription_id) REFERENCES customer_subscriptions(id)
-);
+        /*
+        |--------------------------------------------------------------------------
+        | 5. KONFIGURASI SISTEM
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('app_settings', function (Blueprint $table) {
+            $table->id();
+            $table->string('setting_key', 100)->unique();
+            $table->text('setting_value')->nullable();
+            $table->string('description', 255)->nullable();
+            $table->timestamp('updated_at')->useCurrent()->useCurrentOnUpdate();
+        });
 
--- Detail item order
-CREATE TABLE order_items (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    order_id INT NOT NULL,
-    product_id INT NOT NULL,
-    quantity_kg DECIMAL(4,2) NOT NULL,
-    unit_price DECIMAL(10,2) NOT NULL,
-    total_price DECIMAL(12,2) AS (quantity_kg * unit_price) STORED,
-    notes VARCHAR(255),
-    
-    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-    FOREIGN KEY (product_id) REFERENCES products(id)
-);
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('username', 50)->unique();
+            $table->string('email', 150)->unique();
+            $table->string('password', 255);
+            $table->string('full_name', 150);
+            $table->enum('role', ['admin', 'operator', 'viewer'])->default('operator');
+            $table->string('phone', 20)->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->dateTime('last_login')->nullable();
+            $table->timestamps();
+        });
 
--- 4. TABEL SISTEM NOTIFIKASI
--- ========================================
+        /*
+        |--------------------------------------------------------------------------
+        | 6. IOT (OPSIONAL)
+        |--------------------------------------------------------------------------
+        */
+        Schema::create('sensor_readings', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('location_id')->constrained('growing_locations');
+            $table->enum('sensor_type', ['ph', 'temperature', 'humidity', 'light', 'water_level']);
+            $table->decimal('value', 6, 2);
+            $table->string('unit', 10);
+            $table->dateTime('reading_time')->useCurrent();
+            $table->string('device_id', 50)->nullable();
+            $table->index(['location_id', 'sensor_type', 'reading_time'], 'idx_location_type_time');
+        });
 
--- Log pengiriman notifikasi
-CREATE TABLE notification_logs (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    type ENUM('whatsapp', 'email', 'sms') NOT NULL,
-    recipient VARCHAR(150) NOT NULL,
-    subject VARCHAR(255),
-    message TEXT NOT NULL,
-    status ENUM('sent', 'failed', 'pending') DEFAULT 'pending',
-    sent_at DATETIME,
-    response_data JSON,
-    related_table VARCHAR(50), -- 'orders', 'maintenance_schedules', dll
-    related_id INT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+        /*
+        |--------------------------------------------------------------------------
+        | INDEXES
+        |--------------------------------------------------------------------------
+        */
+        DB::statement("CREATE INDEX idx_batch_status ON planting_batches(status)");
+        DB::statement("CREATE INDEX idx_order_status ON orders(status)");
+        DB::statement("CREATE INDEX idx_customer_phone ON customers(phone)");
+        DB::statement("CREATE INDEX idx_harvest_date ON harvests(harvest_date)");
+        DB::statement("CREATE INDEX idx_monitoring_date ON monitoring_logs(log_date)");
+        DB::statement("CREATE INDEX idx_planting_harvest_date ON planting_batches(estimated_harvest_date)");
 
--- 5. TABEL KONFIGURASI SISTEM
--- ========================================
+        /*
+        |--------------------------------------------------------------------------
+        | VIEWS
+        |--------------------------------------------------------------------------
+        */
+        DB::statement("
+            CREATE VIEW v_active_plantings AS
+            SELECT
+                pb.id,
+                pb.batch_code,
+                pt.name as plant_name,
+                gl.name as location_name,
+                pb.planting_date,
+                pb.estimated_harvest_date,
+                DATEDIFF(pb.estimated_harvest_date, CURDATE()) as days_to_harvest,
+                pb.quantity_planted,
+                pb.status
+            FROM planting_batches pb
+            JOIN plant_types pt ON pb.plant_type_id = pt.id
+            JOIN growing_locations gl ON pb.location_id = gl.id
+            WHERE pb.status IN ('planted', 'growing', 'ready_harvest')
+        ");
 
--- Setting aplikasi
-CREATE TABLE app_settings (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    setting_key VARCHAR(100) UNIQUE NOT NULL,
-    setting_value TEXT,
-    description VARCHAR(255),
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        DB::statement("
+            CREATE VIEW v_product_stock AS
+            SELECT
+                p.id,
+                p.name,
+                p.stock_kg,
+                COALESCE(SUM(h.weight_kg), 0) as total_harvested,
+                COALESCE(SUM(oi.quantity_kg), 0) as total_sold,
+                (COALESCE(SUM(h.weight_kg), 0) - COALESCE(SUM(oi.quantity_kg), 0)) as calculated_stock
+            FROM products p
+            LEFT JOIN plant_types pt ON p.plant_type_id = pt.id
+            LEFT JOIN planting_batches pb ON pt.id = pb.plant_type_id
+            LEFT JOIN harvests h ON pb.id = h.batch_id
+            LEFT JOIN order_items oi ON p.id = oi.product_id
+            LEFT JOIN orders o ON oi.order_id = o.id AND o.status = 'delivered'
+            GROUP BY p.id
+        ");
 
--- User/admin sistem
-CREATE TABLE users (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    username VARCHAR(50) UNIQUE NOT NULL,
-    email VARCHAR(150) UNIQUE NOT NULL,
-    password VARCHAR(255) NOT NULL,
-    full_name VARCHAR(150) NOT NULL,
-    role ENUM('admin', 'operator', 'viewer') DEFAULT 'operator',
-    phone VARCHAR(20),
-    is_active BOOLEAN DEFAULT TRUE,
-    last_login DATETIME,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+        /*
+        |--------------------------------------------------------------------------
+        | SAMPLE DATA
+        |--------------------------------------------------------------------------
+        */
+        DB::table('plant_types')->insert([
+            ['name' => 'Kangkung', 'scientific_name' => 'Ipomoea aquatica', 'days_to_harvest' => 25, 'optimal_ph_min' => 5.5, 'optimal_ph_max' => 6.0],
+            ['name' => 'Sawi Hijau', 'scientific_name' => 'Brassica juncea', 'days_to_harvest' => 30, 'optimal_ph_min' => 6.0, 'optimal_ph_max' => 6.5],
+            ['name' => 'Pakcoy', 'scientific_name' => 'Brassica rapa chinensis', 'days_to_harvest' => 35, 'optimal_ph_min' => 5.8, 'optimal_ph_max' => 6.2],
+            ['name' => 'Selada', 'scientific_name' => 'Lactuca sativa', 'days_to_harvest' => 40, 'optimal_ph_min' => 5.5, 'optimal_ph_max' => 6.0],
+            ['name' => 'Bayam', 'scientific_name' => 'Amaranthus spp', 'days_to_harvest' => 28, 'optimal_ph_min' => 6.0, 'optimal_ph_max' => 7.0],
+        ]);
 
--- 6. TABEL UNTUK IOT (OPSIONAL)
--- ========================================
+        DB::table('growing_locations')->insert([
+            ['name' => 'Rak A (Indoor)', 'location_type' => 'indoor', 'capacity' => 30],
+            ['name' => 'Rak B (Indoor)', 'location_type' => 'indoor', 'capacity' => 30],
+            ['name' => 'Greenhouse 1', 'location_type' => 'greenhouse', 'capacity' => 50],
+            ['name' => 'Area Outdoor', 'location_type' => 'outdoor', 'capacity' => 20],
+        ]);
 
--- Data sensor otomatis
-CREATE TABLE sensor_readings (
-    id INT PRIMARY KEY AUTO_INCREMENT,
-    location_id INT NOT NULL,
-    sensor_type ENUM('ph', 'temperature', 'humidity', 'light', 'water_level') NOT NULL,
-    value DECIMAL(6,2) NOT NULL,
-    unit VARCHAR(10) NOT NULL, -- 'pH', '°C', '%', 'lux', 'cm'
-    reading_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    device_id VARCHAR(50),
-    
-    FOREIGN KEY (location_id) REFERENCES growing_locations(id),
-    INDEX idx_location_type_time (location_id, sensor_type, reading_time)
-);
+        DB::table('product_categories')->insert([
+            ['name' => 'Sayuran Daun', 'description' => 'Sayuran berdaun hijau segar'],
+            ['name' => 'Sayuran Premium', 'description' => 'Sayuran kualitas premium'],
+            ['name' => 'Paket Hemat', 'description' => 'Paket bundling dengan harga hemat'],
+        ]);
 
--- ========================================
--- SAMPLE DATA INSERT
--- ========================================
+        DB::table('app_settings')->insert([
+            ['setting_key' => 'company_name', 'setting_value' => 'Kebun Hidroponik Saya', 'description' => 'Nama perusahaan'],
+            ['setting_key' => 'whatsapp_api_token', 'setting_value' => '', 'description' => 'Token API WhatsApp'],
+            ['setting_key' => 'default_delivery_fee', 'setting_value' => '5000', 'description' => 'Biaya kirim default'],
+            ['setting_key' => 'min_order_amount', 'setting_value' => '25000', 'description' => 'Minimum order amount'],
+            ['setting_key' => 'notification_phone', 'setting_value' => '08123456789', 'description' => 'Nomor WA untuk notifikasi'],
+        ]);
+    }
 
--- Insert sample plant types
-INSERT INTO plant_types (name, scientific_name, days_to_harvest, optimal_ph_min, optimal_ph_max) VALUES
-('Kangkung', 'Ipomoea aquatica', 25, 5.5, 6.0),
-('Sawi Hijau', 'Brassica juncea', 30, 6.0, 6.5),
-('Pakcoy', 'Brassica rapa chinensis', 35, 5.8, 6.2),
-('Selada', 'Lactuca sativa', 40, 5.5, 6.0),
-('Bayam', 'Amaranthus spp', 28, 6.0, 7.0);
+    public function down(): void
+    {
+        DB::statement("DROP VIEW IF EXISTS v_active_plantings");
+        DB::statement("DROP VIEW IF EXISTS v_product_stock");
 
--- Insert sample locations
-INSERT INTO growing_locations (name, location_type, capacity) VALUES
-('Rak A (Indoor)', 'indoor', 30),
-('Rak B (Indoor)', 'indoor', 30),
-('Greenhouse 1', 'greenhouse', 50),
-('Area Outdoor', 'outdoor', 20);
-
--- Insert sample categories
-INSERT INTO product_categories (name, description) VALUES
-('Sayuran Daun', 'Sayuran berdaun hijau segar'),
-('Sayuran Premium', 'Sayuran kualitas premium'),
-('Paket Hemat', 'Paket bundling dengan harga hemat');
-
--- Insert sample app settings
-INSERT INTO app_settings (setting_key, setting_value, description) VALUES
-('company_name', 'Kebun Hidroponik Saya', 'Nama perusahaan'),
-('whatsapp_api_token', '', 'Token API WhatsApp'),
-('default_delivery_fee', '5000', 'Biaya kirim default'),
-('min_order_amount', '25000', 'Minimum order amount'),
-('notification_phone', '08123456789', 'Nomor WA untuk notifikasi');
-
--- ========================================
--- USEFUL VIEWS & INDEXES
--- ========================================
-
--- View untuk dashboard monitoring
-CREATE VIEW v_active_plantings AS
-SELECT 
-    pb.id,
-    pb.batch_code,
-    pt.name as plant_name,
-    gl.name as location_name,
-    pb.planting_date,
-    pb.estimated_harvest_date,
-    DATEDIFF(pb.estimated_harvest_date, CURDATE()) as days_to_harvest,
-    pb.quantity_planted,
-    pb.status
-FROM planting_batches pb
-JOIN plant_types pt ON pb.plant_type_id = pt.id
-JOIN growing_locations gl ON pb.location_id = gl.id
-WHERE pb.status IN ('planted', 'growing', 'ready_harvest');
-
--- View untuk stok produk otomatis
-CREATE VIEW v_product_stock AS
-SELECT 
-    p.id,
-    p.name,
-    p.stock_kg,
-    COALESCE(SUM(h.weight_kg), 0) as total_harvested,
-    COALESCE(SUM(oi.quantity_kg), 0) as total_sold,
-    (COALESCE(SUM(h.weight_kg), 0) - COALESCE(SUM(oi.quantity_kg), 0)) as calculated_stock
-FROM products p
-LEFT JOIN plant_types pt ON p.plant_type_id = pt.id
-LEFT JOIN planting_batches pb ON pt.id = pb.plant_type_id
-LEFT JOIN harvests h ON pb.id = h.batch_id
-LEFT JOIN order_items oi ON p.id = oi.product_id
-LEFT JOIN orders o ON oi.order_id = o.id AND o.status = 'delivered'
-GROUP BY p.id;
-
--- Indexes untuk performa
-CREATE INDEX idx_batch_status ON planting_batches(status);
-CREATE INDEX idx_order_status ON orders(status);
-CREATE INDEX idx_customer_phone ON customers(phone);
-CREATE INDEX idx_harvest_date ON harvests(harvest_date);
-CREATE INDEX idx_monitoring_date ON monitoring_logs(log_date);
-CREATE INDEX idx_planting_harvest_date ON planting_batches(estimated_harvest_date);
+        Schema::dropIfExists('sensor_readings');
+        Schema::dropIfExists('users');
+        Schema::dropIfExists('app_settings');
+        Schema::dropIfExists('notification_logs');
+        Schema::dropIfExists('order_items');
+        Schema::dropIfExists('orders');
+        Schema::dropIfExists('customer_subscriptions');
+        Schema::dropIfExists('subscription_package_items');
+        Schema::dropIfExists('subscription_packages');
+        Schema::dropIfExists('customers');
+        Schema::dropIfExists('products');
+        Schema::dropIfExists('product_categories');
+        Schema::dropIfExists('harvests');
+        Schema::dropIfExists('maintenance_schedules');
+        Schema::dropIfExists('monitoring_logs');
+        Schema::dropIfExists('planting_batches');
+        Schema::dropIfExists('growing_locations');
+        Schema::dropIfExists('plant_types');
+    }
+};
